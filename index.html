@@ -1632,7 +1632,14 @@ function doPost(e) {
 
         function updateMeta(field, value) {
             if (!appData.meta) appData.meta = {};
-            appData.meta[field] = value;
+            const rwKey = !isSuperadmin() ? getCurrentAdminRW() : null;
+            if (rwKey && (field === 'lurah' || field === 'kontak')) {
+                if (!appData.metaByRw) appData.metaByRw = {};
+                if (!appData.metaByRw[rwKey]) appData.metaByRw[rwKey] = {};
+                appData.metaByRw[rwKey][field] = value;
+            } else {
+                appData.meta[field] = value;
+            }
             clearTimeout(metaSaveTimer);
             metaSaveTimer = setTimeout(() => {
                 saveData(null, true);
@@ -1641,8 +1648,24 @@ function doPost(e) {
             }, 300);
         }
 
+        function getActiveMeta() {
+            const base = appData.meta || {};
+            const rwKey = !isSuperadmin() ? getCurrentAdminRW() : null;
+            if (rwKey && appData.metaByRw && appData.metaByRw[rwKey]) {
+                return {
+                    ...base,
+                    lurah: appData.metaByRw[rwKey].lurah ?? '',
+                    kontak: appData.metaByRw[rwKey].kontak ?? ''
+                };
+            }
+            if (rwKey) {
+                return { ...base, lurah: '', kontak: '' };
+            }
+            return base;
+        }
+
         function renderMeta() {
-            const m = appData.meta || {};
+            const m = getActiveMeta();
             ['kelurahan', 'kecamatan', 'kota', 'status', 'tanggal', 'waktu', 'lurah', 'kontak'].forEach(k => {
                 const el = document.getElementById(`meta-${k}`);
                 if (el && document.activeElement !== el) el.value = m[k] || '';
@@ -1909,7 +1932,7 @@ function doPost(e) {
         }
 
         function renderPrintReport() {
-            const m = appData.meta || {};
+            const m = getActiveMeta();
             const setText = (id, val) => {
                 const el = document.getElementById(id);
                 if (el) el.textContent = val ?? '';
