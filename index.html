@@ -1998,89 +1998,307 @@ function doPost(e) {
                     return;
                 }
             }
-        }
 
-        // ==================== KELOLA ADMIN (SUPERADMIN) ====================
-        async function openManageAdminsModal() {
-            if (!isSuperadmin()) {
-                showToast('Peringatan: Hanya Superadmin yang dapat mengelola akun admin.');
-                return;
-            }
-            const adminList = await getAdminList();
-            const rwOptions = (appData.wilayah || []).map(w => w.rw);
-            if (!rwOptions.length) rwOptions.push('RW 01', 'RW 02', 'RW 03', 'RW 04', 'RW 05');
+            const readonlyRw = (!isSuperadmin() && id) ? 'readonly bg-slate-100 text-slate-600 cursor-not-allowed' : '';
+            const statusOptions = ['Aman', 'Surut', 'Waspada', 'Siaga', 'Awas / Evakuasi'];
 
-            const listHtml = adminList.length === 0
-                ? `<p class="text-xs text-slate-500 italic py-2">Belum ada akun admin terdaftar.</p>`
-                : adminList.map((a, idx) => `
-                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
-                        <div class="min-w-0">
-                            <p class="text-xs font-bold text-slate-900 truncate">${a.username}</p>
-                            <p class="text-[11px] text-teal-700 font-medium">${a.rw || 'RW 01'}</p>
-                        </div>
-                        <div class="flex items-center gap-1 shrink-0">
-                            <button type="button" onclick="openEditAdminModal(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200">Edit</button>
-                            <button type="button" onclick="deleteAdminAccount(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200">Hapus</button>
-                        </div>
+            openModal(id ? `Edit Data ${w.rw}` : 'Tambah Data RW Baru', `
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                    <div class="col-span-2 sm:col-span-1">
+                        <label class="font-semibold text-slate-600">Nama RW</label>
+                        <input name="rw" value="${w.rw || ''}" required ${(!isSuperadmin() && id) ? 'readonly' : ''} class="w-full mt-1 px-3 py-2 border rounded-lg ${readonlyRw}">
                     </div>
-                `).join('');
-
-            openModal('Kelola Akun Admin (Superadmin)', `
-                <div class="space-y-4">
                     <div>
-                        <p class="text-xs font-bold text-slate-700 mb-2">Daftar Admin Aktif (${adminList.length})</p>
-                        <div class="space-y-2 max-h-48 overflow-y-auto pr-1">${listHtml}</div>
+                        <label class="font-semibold text-slate-600">RT Terdampak</label>
+                        <input type="number" min="0" name="rt" value="${w.rt || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
                     </div>
-                    <div class="pt-3 border-t border-slate-200 space-y-3">
-                        <p class="text-xs font-bold text-teal-700">Tambah Admin Baru</p>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                            <div>
-                                <label class="font-semibold text-slate-600">Username Baru</label>
-                                <input name="new_username" required placeholder="cth: pamor02" class="w-full mt-1 px-3 py-2 border rounded-lg">
-                            </div>
-                            <div>
-                                <label class="font-semibold text-slate-600">RW Terikat</label>
-                                <select name="new_rw" class="w-full mt-1 px-3 py-2 border rounded-lg bg-white">
-                                    ${rwOptions.map(rw => `<option value="${rw}">${rw}</option>`).join('')}
-                                </select>
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label class="font-semibold text-slate-600">Password Baru (min. 6 karakter)</label>
-                                <input type="password" name="new_password" required minlength="6" placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
-                            </div>
-                        </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Tinggi Air (cm)</label>
+                        <input type="number" min="0" name="tinggi" value="${w.tinggi || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div class="col-span-2 sm:col-span-3">
+                        <label class="font-semibold text-slate-600">Status Genangan</label>
+                        <select name="status" class="w-full mt-1 px-3 py-2 border rounded-lg bg-white">
+                            ${statusOptions.map(s => `<option value="${s}" ${w.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">KK Terdampak</label>
+                        <input type="number" min="0" name="kk" value="${w.kk || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Jiwa Terdampak</label>
+                        <input type="number" min="0" name="jiwa" value="${w.jiwa || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Jiwa Mengungsi</label>
+                        <input type="number" min="0" name="mengungsi" value="${w.mengungsi || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Lansia</label>
+                        <input type="number" min="0" name="lansia" value="${w.lansia || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Balita</label>
+                        <input type="number" min="0" name="balita" value="${w.balita || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Ibu Hamil</label>
+                        <input type="number" min="0" name="bumil" value="${w.bumil || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Disabilitas</label>
+                        <input type="number" min="0" name="disabilitas" value="${w.disabilitas || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Sakit</label>
+                        <input type="number" min="0" name="sakit" value="${w.sakit || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div class="col-span-2 sm:col-span-3">
+                        <label class="font-semibold text-slate-600">Keterangan / Penyebab</label>
+                        <input name="ket" value="${w.ket || ''}" placeholder="cth: Luapan kali, drainase tersumbat" class="w-full mt-1 px-3 py-2 border rounded-lg">
                     </div>
                 </div>
-            `, async (fd) => {
-                const username = (fd.get('new_username') || '').trim();
-                const rw = (fd.get('new_rw') || 'RW 01').trim();
-                const password = fd.get('new_password') || '';
-                if (!username) {
-                    showToast('Username wajib diisi.');
+            `, (fd) => {
+                const payload = {
+                    id: id || (appData.wilayah.length ? Math.max(...appData.wilayah.map(x => Number(x.id || 0))) + 1 : 1),
+                    rw: isSuperadmin() ? (fd.get('rw') || '').trim() : w.rw,
+                    rt: Number(fd.get('rt') || 0),
+                    tinggi: Number(fd.get('tinggi') || 0),
+                    status: fd.get('status') || 'Aman',
+                    kk: Number(fd.get('kk') || 0),
+                    jiwa: Number(fd.get('jiwa') || 0),
+                    mengungsi: Number(fd.get('mengungsi') || 0),
+                    lansia: Number(fd.get('lansia') || 0),
+                    balita: Number(fd.get('balita') || 0),
+                    bumil: Number(fd.get('bumil') || 0),
+                    disabilitas: Number(fd.get('disabilitas') || 0),
+                    sakit: Number(fd.get('sakit') || 0),
+                    ket: (fd.get('ket') || '').trim()
+                };
+                if (!payload.rw) {
+                    showToast('Nama RW wajib diisi.');
                     return false;
                 }
-                if (password.length < 6) {
-                    showToast('Password minimal 6 karakter.');
-                    return false;
+                if (id) {
+                    const idx = appData.wilayah.findIndex(x => x.id === id);
+                    if (idx !== -1) appData.wilayah[idx] = payload;
+                } else {
+                    appData.wilayah.push(payload);
                 }
-                const list = await getAdminList();
-                const superAuth = await ensureDefaultSuperadminAuth();
-                const lower = username.toLowerCase();
-                if (lower === superAuth.username.toLowerCase() || list.some(a => (a.username || '').trim().toLowerCase() === lower)) {
-                    showToast('Username sudah terdaftar, gunakan username lain.');
-                    return false;
+                saveData(id ? `Data ${payload.rw} berhasil diperbarui.` : `Data ${payload.rw} berhasil ditambahkan.`);
+            });
+        }
+
+        function openPoskoModal(id = null) {
+            const p = id ? appData.posko.find(i => i.id === id) : {
+                nama: '', rw: getCurrentAdminRW() || 'RW 01', kapasitas: 100, terisi: 0, pic: '', kontak: '', fasilitas: ''
+            };
+            openModal(id ? 'Edit Data Posko' : 'Tambah Posko Pengungsian', `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Nama Posko</label>
+                        <input name="nama" value="${p.nama || ''}" required placeholder="cth: Balai Warga RW 01" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">RW</label>
+                        <input name="rw" value="${p.rw || ''}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Kapasitas (Jiwa)</label>
+                        <input type="number" min="0" name="kapasitas" value="${p.kapasitas || 0}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Terisi (Jiwa)</label>
+                        <input type="number" min="0" name="terisi" value="${p.terisi || 0}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">PIC / Penanggung Jawab</label>
+                        <input name="pic" value="${p.pic || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Kontak PIC</label>
+                        <input name="kontak" value="${p.kontak || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Kondisi Fasilitas</label>
+                        <input name="fasilitas" value="${p.fasilitas || ''}" placeholder="cth: Listrik aktif, MCK 2 unit, dapur umum" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, (fd) => {
+                const payload = {
+                    id: id || (appData.posko.length ? Math.max(...appData.posko.map(x => Number(x.id || 0))) + 1 : 1),
+                    nama: (fd.get('nama') || '').trim(),
+                    rw: (fd.get('rw') || '').trim(),
+                    kapasitas: Number(fd.get('kapasitas') || 0),
+                    terisi: Number(fd.get('terisi') || 0),
+                    pic: (fd.get('pic') || '').trim(),
+                    kontak: (fd.get('kontak') || '').trim(),
+                    fasilitas: (fd.get('fasilitas') || '').trim()
+                };
+                if (id) {
+                    const idx = appData.posko.findIndex(x => x.id === id);
+                    if (idx !== -1) appData.posko[idx] = payload;
+                } else {
+                    appData.posko.push(payload);
                 }
-                const passwordHash = await hashPasswordSHA256(password);
-                list.push({
-                    username,
-                    rw,
-                    passwordHash,
-                    updatedAt: new Date().toISOString()
-                });
-                saveAdminList(list);
-                showToast(`Admin "${username}" (${rw}) berhasil ditambahkan.`);
-                setTimeout(() => openManageAdminsModal(), 100);
-                return false;
+                saveData(id ? 'Data posko berhasil diperbarui.' : 'Posko baru berhasil ditambahkan.');
+            });
+        }
+
+        function openLogistikModal(id = null) {
+            const l = id ? appData.logistik.find(i => i.id === id) : {
+                jenis: '', satuan: 'Paket', kebutuhan: 0, tersedia: 0, sumber: ''
+            };
+            openModal(id ? 'Edit Data Logistik' : 'Tambah Logistik & Bantuan', `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Jenis Logistik</label>
+                        <input name="jenis" value="${l.jenis || ''}" required placeholder="cth: Beras, Air Minum Kemasan" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Satuan</label>
+                        <input name="satuan" value="${l.satuan || ''}" required placeholder="Kg / Dus / Paket" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Kebutuhan</label>
+                        <input type="number" min="0" name="kebutuhan" value="${l.kebutuhan || 0}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Tersedia</label>
+                        <input type="number" min="0" name="tersedia" value="${l.tersedia || 0}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Sumber / Catatan</label>
+                        <input name="sumber" value="${l.sumber || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, (fd) => {
+                const payload = {
+                    id: id || (appData.logistik.length ? Math.max(...appData.logistik.map(x => Number(x.id || 0))) + 1 : 1),
+                    jenis: (fd.get('jenis') || '').trim(),
+                    satuan: (fd.get('satuan') || '').trim(),
+                    kebutuhan: Number(fd.get('kebutuhan') || 0),
+                    tersedia: Number(fd.get('tersedia') || 0),
+                    sumber: (fd.get('sumber') || '').trim()
+                };
+                if (id) {
+                    const idx = appData.logistik.findIndex(x => x.id === id);
+                    if (idx !== -1) appData.logistik[idx] = payload;
+                } else {
+                    appData.logistik.push(payload);
+                }
+                saveData(id ? 'Data logistik berhasil diperbarui.' : 'Logistik baru berhasil ditambahkan.');
+            });
+        }
+
+        function openKerusakanModal(id = null) {
+            const k = id ? appData.kerusakan.find(i => i.id === id) : {
+                kategori: '', jumlah: 0, tingkat: 'Ringan', lokasi: getCurrentAdminRW() || '', estimasi: 0, ket: ''
+            };
+            openModal(id ? 'Edit Data Kerusakan' : 'Tambah Data Kerusakan', `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Kategori Infrastruktur</label>
+                        <input name="kategori" value="${k.kategori || ''}" required placeholder="cth: Rumah Warga Terendam" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Jumlah</label>
+                        <input type="number" min="0" name="jumlah" value="${k.jumlah || 0}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Tingkat Kerusakan</label>
+                        <select name="tingkat" class="w-full mt-1 px-3 py-2 border rounded-lg bg-white">
+                            <option value="Ringan" ${k.tingkat === 'Ringan' ? 'selected' : ''}>Ringan</option>
+                            <option value="Sedang" ${k.tingkat === 'Sedang' ? 'selected' : ''}>Sedang</option>
+                            <option value="Berat" ${k.tingkat === 'Berat' ? 'selected' : ''}>Berat</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Lokasi</label>
+                        <input name="lokasi" value="${k.lokasi || ''}" placeholder="cth: RW 01–03" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Estimasi Kerugian (Rp)</label>
+                        <input type="number" min="0" name="estimasi" value="${k.estimasi || 0}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Keterangan</label>
+                        <input name="ket" value="${k.ket || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, (fd) => {
+                const payload = {
+                    id: id || (appData.kerusakan.length ? Math.max(...appData.kerusakan.map(x => Number(x.id || 0))) + 1 : 1),
+                    kategori: (fd.get('kategori') || '').trim(),
+                    jumlah: Number(fd.get('jumlah') || 0),
+                    tingkat: fd.get('tingkat') || 'Ringan',
+                    lokasi: (fd.get('lokasi') || '').trim(),
+                    estimasi: Number(fd.get('estimasi') || 0),
+                    ket: (fd.get('ket') || '').trim()
+                };
+                if (id) {
+                    const idx = appData.kerusakan.findIndex(x => x.id === id);
+                    if (idx !== -1) appData.kerusakan[idx] = payload;
+                } else {
+                    appData.kerusakan.push(payload);
+                }
+                saveData(id ? 'Data kerusakan berhasil diperbarui.' : 'Data kerusakan berhasil ditambahkan.');
+            });
+        }
+
+        function openKebutuhanModal(id = null) {
+            const b = id ? appData.kebutuhan.find(i => i.id === id) : {
+                nama: '', volume: '', instansi: '', target: '', pic: '', prioritas: 'Prioritas Tinggi'
+            };
+            openModal(id ? 'Edit Kebutuhan Mendesak' : 'Tambah Kebutuhan Mendesak', `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Kebutuhan Mendesak</label>
+                        <input name="nama" value="${b.nama || ''}" required placeholder="cth: Perahu Karet & Pelampung" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Volume</label>
+                        <input name="volume" value="${b.volume || ''}" placeholder="cth: 2 Unit" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Instansi Tujuan</label>
+                        <input name="instansi" value="${b.instansi || ''}" placeholder="cth: BPBD Kota" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Target Waktu</label>
+                        <input name="target" value="${b.target || ''}" placeholder="cth: Hari Ini" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">PIC Kelurahan</label>
+                        <input name="pic" value="${b.pic || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="font-semibold text-slate-600">Prioritas</label>
+                        <select name="prioritas" class="w-full mt-1 px-3 py-2 border rounded-lg bg-white">
+                            <option value="Prioritas Tinggi" ${b.prioritas === 'Prioritas Tinggi' ? 'selected' : ''}>Prioritas Tinggi</option>
+                            <option value="Prioritas Sedang" ${b.prioritas === 'Prioritas Sedang' ? 'selected' : ''}>Prioritas Sedang</option>
+                            <option value="Prioritas Rendah" ${b.prioritas === 'Prioritas Rendah' ? 'selected' : ''}>Prioritas Rendah</option>
+                        </select>
+                    </div>
+                </div>
+            `, (fd) => {
+                const payload = {
+                    id: id || (appData.kebutuhan.length ? Math.max(...appData.kebutuhan.map(x => Number(x.id || 0))) + 1 : 1),
+                    nama: (fd.get('nama') || '').trim(),
+                    volume: (fd.get('volume') || '').trim(),
+                    instansi: (fd.get('instansi') || '').trim(),
+                    target: (fd.get('target') || '').trim(),
+                    pic: (fd.get('pic') || '').trim(),
+                    prioritas: fd.get('prioritas') || 'Prioritas Tinggi'
+                };
+                if (id) {
+                    const idx = appData.kebutuhan.findIndex(x => x.id === id);
+                    if (idx !== -1) appData.kebutuhan[idx] = payload;
+                } else {
+                    appData.kebutuhan.push(payload);
+                }
+                saveData(id ? 'Kebutuhan mendesak berhasil diperbarui.' : 'Kebutuhan mendesak berhasil ditambahkan.');
             });
         }
 
