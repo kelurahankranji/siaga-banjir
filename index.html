@@ -175,6 +175,10 @@
                         <label class="font-semibold text-slate-500">Kontak Posko / Hotline</label>
                         <input id="meta-kontak" placeholder="08xxxxxxxxxx" class="w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white outline-none">
                     </div>
+                    <div id="superadmin-rw-meta-picker" class="hidden sm:col-span-2 lg:col-span-4 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-3">
+                        <span class="font-semibold text-slate-600">Pratinjau / Edit PJ per RW (Superadmin):</span>
+                        <select id="meta-rw-select" onchange="populateMetaForm()" class="px-3 py-1.5 border border-slate-200 rounded-xl bg-slate-50 font-semibold outline-none"></select>
+                    </div>
                 </div>
             </section>
 
@@ -368,6 +372,25 @@
         function getCurrentAdminRW() { return getSession()?.rw || 'RW 01'; }
         function getCurrentUsername() { return getSession()?.username || ''; }
 
+        // Kunci unik per RW + akun admin agar identitas tidak bocor antar akun
+        function getRwMetaKey(rw, username) {
+            const cleanRw = (rw || 'RW 01').trim();
+            const cleanUser = (username || '').trim().toLowerCase();
+            return cleanUser ? `${cleanRw}::${cleanUser}` : cleanRw;
+        }
+
+        function getRwMetaEntry(rw, username) {
+            const map = appData.metaByRw || {};
+            const scopedKey = getRwMetaKey(rw, username);
+            if (map[scopedKey]) return map[scopedKey];
+            // Fallback ke entri lama berbasis RW jika belum ada kunci akun
+            const legacy = map[rw];
+            if (legacy && (!legacy.owner || legacy.owner === (username || '').toLowerCase())) {
+                return legacy;
+            }
+            return {};
+        }
+
         function loadData() {
             try {
                 const raw = safeGet(STORAGE_DATA_KEY);
@@ -527,6 +550,7 @@
 
         function populateMetaForm() {
             const m = appData.meta || {};
+            const superUser = isSuperadmin();
             document.getElementById('meta-kelurahan').value = m.kelurahan || '';
             document.getElementById('meta-kecamatan').value = m.kecamatan || '';
             document.getElementById('meta-kota').value = m.kota || '';
@@ -534,11 +558,37 @@
             document.getElementById('meta-tanggal').value = m.tanggal || '';
             document.getElementById('meta-waktu').value = m.waktu || '';
 
-            if (isSuperadmin()) {
-                document.getElementById('meta-lurah').value = m.lurah || '';
-                document.getElementById('meta-kontak').value = m.kontak || '';
+            const pickerWrap = document.getElementById('superadmin-rw-meta-picker');
+            const selectEl = document.getElementById('meta-rw-select');
+
+            if (superUser) {
+                const keys = Object.keys(appData.metaByRw || {});
+                const rwList = [...new Set([
+                    ...(appData.wilayah || []).map(w => w.rw),
+                    ...keys.map(k => k.split('::')[0])
+                ])].filter(Boolean);
+
+                if (pickerWrap && selectEl) {
+                    pickerWrap.classList.toggle('hidden', rwList.length === 0);
+                    const prevVal = selectEl.value;
+                    selectEl.innerHTML = `<option value="__KELURAHAN__">Default Kelurahan</option>` +
+                        rwList.map(rw => `<option value="${rw}">${rw}</option>`).join('');
+                    selectEl.value = rwList.includes(prevVal) || prevVal === '__KELURAHAN__' ? prevVal : (rwList[0] || '__KELURAHAN__');
+                }
+
+                if (selectEl && selectEl.value && selectEl.value !== '__KELURAHAN__') {
+                    const selectedRw = selectEl.value;
+                    const matchKey = Object.keys(appData.metaByRw || {}).find(k => k.startsWith(`${selectedRw}::`)) || selectedRw;
+                    const rwMeta = (appData.metaByRw || {})[matchKey] || {};
+                    document.getElementById('meta-lurah').value = rwMeta.lurah || '';
+                    document.getElementById('meta-kontak').value = rwMeta.kontak || '';
+                } else {
+                    document.getElementById('meta-lurah').value = m.lurah || '';
+                    document.getElementById('meta-kontak').value = m.kontak || '';
+                }
             } else {
-                const rwMeta = (appData.metaByRw || {})[getCurrentAdminRW()] || {};
+                if (pickerWrap) pickerWrap.classList.add('hidden');
+                const rwMeta = getRwMetaEntry(getCurrentAdminRW(), getCurrentUsername());
                 document.getElementById('meta-lurah').value = rwMeta.lurah || '';
                 document.getElementById('meta-kontak').value = rwMeta.kontak || '';
             }
@@ -555,12 +605,37 @@
             const lurah = document.getElementById('meta-lurah').value.trim();
             const kontak = document.getElementById('meta-kontak').value.trim();
 
+            if (!appData.metaByRw) appData.metaByRw = {};
+
             if (isSuperadmin()) {
+                const selectEl = document.getElementById('meta-rw-select');
+                const chosen = selectEl ? selectEl.value : '__KELURAHAN__';
+                if (chosen && chosen !== '__KELURAHAN__') {
+                    const matchKey = Object.keys(appData.metaByRw).find(k => k.startsWith(`${chosen}::`)) || chosen;
+                    const prevEntry = appData.metaByRw[matchKey] || {};
+                    appData.metaByRw[matchKey] = {
+                        ...prevEntry,
+                        rw: chosen,
+                        lurah,
+                        kontak,
+                        updatedAt: new Date().toISOString()
+                    };
+                    saveData(`Identitas PJ & kontak untuk ${chosen} berhasil disimpan.`);
+                    return;
+                }
                 appData.meta.lurah = lurah;
                 appData.meta.kontak = kontak;
             } else {
-                if (!appData.metaByRw) appData.metaByRw = {};
-                appData.metaByRw[getCurrentAdminRW()] = { lurah, kontak };
+                const rw = getCurrentAdminRW();
+                const username = getCurrentUsername();
+                const scopedKey = getRwMetaKey(rw, username);
+                appData.metaByRw[scopedKey] = {
+                    rw,
+                    owner: username.toLowerCase(),
+                    lurah,
+                    kontak,
+                    updatedAt: new Date().toISOString()
+                };
             }
             saveData('Identitas laporan berhasil disimpan.');
         }
