@@ -1240,6 +1240,402 @@ function doPost(e) {
             saveData(null, true);
         }
 
+        async function ensureDefaultSuperadminAuth() {
+            const existing = safeStorageGet(window.localStorage, SUPERADMIN_AUTH_KEY);
+            if (existing) {
+                try {
+                    const parsed = JSON.parse(existing);
+                    if (parsed && parsed.username && parsed.passwordHash) return parsed;
+                } catch (e) { /* recreate */ }
+            }
+            const defaultSuperadmin = {
+                username: 'superadmin',
+                passwordHash: await hashPasswordSHA256('superadmin123'),
+                updatedAt: new Date().toISOString()
+            };
+            safeStorageSet(window.localStorage, SUPERADMIN_AUTH_KEY, JSON.stringify(defaultSuperadmin));
+            return defaultSuperadmin;
+        }
+
+        function getCurrentRole() {
+            return safeStorageGet(window.sessionStorage, ADMIN_SESSION_ROLE_KEY) ||
+                   safeStorageGet(window.localStorage, ADMIN_SESSION_ROLE_KEY) || 'admin';
+        }
+
+        function getCurrentUsername() {
+            return safeStorageGet(window.sessionStorage, ADMIN_SESSION_USER_KEY) ||
+                   safeStorageGet(window.localStorage, ADMIN_SESSION_USER_KEY) || 'admin';
+        }
+
+        function isSuperadmin() {
+            return getCurrentRole() === 'superadmin';
+        }
+
+        function isAdminAuthenticated() {
+            if (safeStorageGet(window.sessionStorage, ADMIN_SESSION_KEY) === 'true') return true;
+            const rawLocal = safeStorageGet(window.localStorage, ADMIN_SESSION_LOCAL_KEY);
+            if (rawLocal) {
+                try {
+                    const parsed = JSON.parse(rawLocal);
+                    if (parsed && parsed.active && (!parsed.expiresAt || Date.now() < parsed.expiresAt)) {
+                        safeStorageSet(window.sessionStorage, ADMIN_SESSION_KEY, 'true');
+                        safeStorageSet(window.sessionStorage, ADMIN_SESSION_USER_KEY, parsed.username || 'admin');
+                        safeStorageSet(window.sessionStorage, ADMIN_SESSION_ROLE_KEY, parsed.role || 'admin');
+                        return true;
+                    }
+                } catch (e) {
+                    safeStorageRemove(window.localStorage, ADMIN_SESSION_LOCAL_KEY);
+                }
+            }
+            return false;
+        }
+
+        function persistAdminSession(username, remember, role = 'admin') {
+            safeStorageSet(window.sessionStorage, ADMIN_SESSION_KEY, 'true');
+            safeStorageSet(window.sessionStorage, ADMIN_SESSION_USER_KEY, username);
+            safeStorageSet(window.sessionStorage, ADMIN_SESSION_ROLE_KEY, role);
+            if (remember) {
+                const payload = {
+                    active: true,
+                    username,
+                    role,
+                    expiresAt: Date.now() + ADMIN_SESSION_TTL_MS
+                };
+                safeStorageSet(window.localStorage, ADMIN_SESSION_LOCAL_KEY, JSON.stringify(payload));
+                safeStorageSet(window.localStorage, ADMIN_SESSION_USER_KEY, username);
+                safeStorageSet(window.localStorage, ADMIN_SESSION_ROLE_KEY, role);
+            } else {
+                safeStorageRemove(window.localStorage, ADMIN_SESSION_LOCAL_KEY);
+            }
+        }
+
+        function setAuthOverlayVisible(visible) {
+            const overlay = document.getElementById('auth-overlay');
+            if (!overlay) return;
+            if (visible) {
+                overlay.classList.remove('hidden');
+                overlay.classList.add('flex');
+            } else {
+                overlay.classList.add('hidden');
+                overlay.classList.remove('flex');
+            }
+        }
+
+        function togglePasswordVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            const isHidden = input.type === 'password';
+            input.type = isHidden ? 'text' : 'password';
+            if (btn) {
+                btn.innerHTML = isHidden ? '<i data-lucide="eye-off" class="w-4 h-4"></i>' : '<i data-lucide="eye" class="w-4 h-4"></i>';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            }
+        }
+
+        function handleAdminLogout() {
+            safeStorageRemove(window.sessionStorage, ADMIN_SESSION_KEY);
+            safeStorageRemove(window.sessionStorage, ADMIN_SESSION_USER_KEY);
+            safeStorageRemove(window.sessionStorage, ADMIN_SESSION_ROLE_KEY);
+            safeStorageRemove(window.localStorage, ADMIN_SESSION_LOCAL_KEY);
+            setAuthOverlayVisible(true);
+            const pwInput = document.getElementById('login-password');
+            if (pwInput) pwInput.value = '';
+            showToast('Anda telah keluar dari sistem.');
+        }
+
+        function applyRoleUI() {
+            const superUser = isSuperadmin();
+            const badge = document.getElementById('sidebar-role-badge');
+            if (badge) {
+                badge.textContent = superUser ? 'Superadmin' : 'Admin';
+                badge.className = superUser
+                    ? 'px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide bg-teal-500/20 text-teal-300 border border-teal-500/30';
+            }
+            document.querySelectorAll('.superadmin-only').forEach(el => {
+                if (superUser) el.classList.remove('hidden');
+                else el.classList.add('hidden');
+            });
+            const addRwBtn = document.getElementById('btn-add-rw');
+            if (addRwBtn) {
+                if (superUser) {
+                    addRwBtn.classList.remove('opacity-60');
+                    addRwBtn.title = 'Tambah Data RW Baru';
+                } else {
+                    addRwBtn.classList.add('opacity-60');
+                    addRwBtn.title = 'Hanya Superadmin yang dapat menambahkan RW baru';
+                }
+            }
+        }
+
+        // ==================== UI HELPERS & NAVIGATION ====================
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-msg');
+            if (!toast || !msgEl) return;
+            msgEl.textContent = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            if (sb) sb.classList.toggle('-translate-x-full');
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-section').forEach(s => s.classList.add('hidden'));
+            const target = document.getElementById(`tab-${tabId}`);
+            if (target) target.classList.remove('hidden');
+
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                b.classList.remove('bg-teal-600', 'text-white', 'shadow-sm');
+                b.classList.add('text-slate-300', 'hover:bg-navy-800', 'hover:text-white');
+            });
+            const activeBtn = document.getElementById(`nav-${tabId}`);
+            if (activeBtn) {
+                activeBtn.classList.add('bg-teal-600', 'text-white', 'shadow-sm');
+                activeBtn.classList.remove('text-slate-300', 'hover:bg-navy-800', 'hover:text-white');
+            }
+            if (tabId === 'dashboard') updateCharts();
+            if (tabId === 'laporan') renderPrintReport();
+            const sb = document.getElementById('sidebar');
+            if (sb && window.innerWidth < 768) sb.classList.add('-translate-x-full');
+        }
+
+        function switchSubTab(subId) {
+            const poskoSec = document.getElementById('section-posko');
+            const logSec = document.getElementById('section-logistik');
+            const poskoBtn = document.getElementById('subtab-posko');
+            const logBtn = document.getElementById('subtab-logistik');
+            if (subId === 'posko') {
+                poskoSec?.classList.remove('hidden');
+                logSec?.classList.add('hidden');
+                poskoBtn?.classList.add('bg-navy-900', 'text-white');
+                poskoBtn?.classList.remove('text-slate-600', 'hover:bg-slate-100');
+                logBtn?.classList.remove('bg-navy-900', 'text-white');
+                logBtn?.classList.add('text-slate-600', 'hover:bg-slate-100');
+            } else {
+                logSec?.classList.remove('hidden');
+                poskoSec?.classList.add('hidden');
+                logBtn?.classList.add('bg-navy-900', 'text-white');
+                logBtn?.classList.remove('text-slate-600', 'hover:bg-slate-100');
+                poskoBtn?.classList.remove('bg-navy-900', 'text-white');
+                poskoBtn?.classList.add('text-slate-600', 'hover:bg-slate-100');
+            }
+        }
+
+        function formatRupiah(num) {
+            return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
+        }
+
+        function getStatusBadge(status) {
+            const map = {
+                'Awas / Evakuasi': 'bg-red-100 text-red-800 border border-red-200',
+                'Siaga': 'bg-orange-100 text-orange-800 border border-orange-200',
+                'Waspada': 'bg-yellow-100 text-yellow-800 border border-yellow-200',
+                'Surut': 'bg-blue-100 text-blue-800 border border-blue-200',
+                'Aman': 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+            };
+            const cls = map[status] || 'bg-slate-100 text-slate-700 border border-slate-200';
+            return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${cls}">${status}</span>`;
+        }
+
+        function getLogistikStatus(kebutuhan, tersedia) {
+            if (tersedia >= kebutuhan) return { label: 'Cukup', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+            if (tersedia >= kebutuhan * 0.5) return { label: 'Terbatas', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+            return { label: 'Kritis', cls: 'bg-red-100 text-red-800 border-red-200' };
+        }
+
+        // ==================== MODAL & CONFIRM HELPERS ====================
+        function openModal(title, bodyHtml, onSubmit) {
+            const backdrop = document.getElementById('modal-backdrop');
+            const titleEl = document.getElementById('modal-title');
+            const formEl = document.getElementById('modal-form');
+            if (!backdrop || !titleEl || !formEl) return;
+            titleEl.textContent = title;
+            formEl.innerHTML = bodyHtml + `
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700">Simpan</button>
+                </div>
+            `;
+            modalSubmitHandler = onSubmit;
+            formEl.onsubmit = async (e) => {
+                e.preventDefault();
+                const fd = new FormData(formEl);
+                const result = modalSubmitHandler ? await modalSubmitHandler(fd) : true;
+                if (result !== false) closeModal();
+            };
+            backdrop.classList.remove('hidden');
+            backdrop.classList.add('flex');
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+
+        function closeModal() {
+            const backdrop = document.getElementById('modal-backdrop');
+            if (!backdrop) return;
+            backdrop.classList.add('hidden');
+            backdrop.classList.remove('flex');
+            modalSubmitHandler = null;
+        }
+
+        function showConfirm(title, msg, onConfirm) {
+            const backdrop = document.getElementById('confirm-backdrop');
+            if (!backdrop) return;
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-msg').textContent = msg;
+            const okBtn = document.getElementById('confirm-ok-btn');
+            okBtn.onclick = () => {
+                closeConfirmModal();
+                if (typeof onConfirm === 'function') onConfirm();
+            };
+            backdrop.classList.remove('hidden');
+            backdrop.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const backdrop = document.getElementById('confirm-backdrop');
+            if (!backdrop) return;
+            backdrop.classList.add('hidden');
+            backdrop.classList.remove('flex');
+        }
+
+        // ==================== LOCAL CACHE, IDB & APPS SCRIPT ====================
+        function getAppsScriptUrl() {
+            return safeStorageGet(window.localStorage, APPS_SCRIPT_URL_KEY) || DEFAULT_APPS_SCRIPT_URL;
+        }
+
+        function hasPendingSync() {
+            return safeStorageGet(window.localStorage, PENDING_SYNC_KEY) === 'true';
+        }
+
+        function loadFromLocalStorage() {
+            const raw = safeStorageGet(window.localStorage, LOCAL_DATA_KEY);
+            if (!raw) return null;
+            try { return JSON.parse(raw); } catch (e) { return null; }
+        }
+
+        async function loadFromIDB() {
+            return new Promise((resolve) => {
+                if (!window.indexedDB) return resolve(null);
+                try {
+                    const req = indexedDB.open(IDB_NAME, 1);
+                    req.onupgradeneeded = (e) => {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+                    };
+                    req.onsuccess = (e) => {
+                        idbDb = e.target.result;
+                        const tx = idbDb.transaction(IDB_STORE, 'readonly');
+                        const getReq = tx.objectStore(IDB_STORE).get(IDB_RECORD_KEY);
+                        getReq.onsuccess = () => resolve(getReq.result || null);
+                        getReq.onerror = () => resolve(null);
+                    };
+                    req.onerror = () => resolve(null);
+                } catch (e) { resolve(null); }
+            });
+        }
+
+        async function saveToLocalCache(data) {
+            safeStorageSet(window.localStorage, LOCAL_DATA_KEY, JSON.stringify(data));
+            if (idbDb) {
+                try {
+                    const tx = idbDb.transaction(IDB_STORE, 'readwrite');
+                    tx.objectStore(IDB_STORE).put(data, IDB_RECORD_KEY);
+                } catch (e) {}
+            }
+        }
+
+        async function syncPendingToAppsScript(notify = false) {
+            const url = getAppsScriptUrl();
+            if (!url || !navigator.onLine) return false;
+            try {
+                await fetch(url, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ payload: appData })
+                });
+                safeStorageRemove(window.localStorage, PENDING_SYNC_KEY);
+                if (notify) showToast('Tersinkronisasi ke Google Sheets');
+                return true;
+            } catch (e) {
+                safeStorageSet(window.localStorage, PENDING_SYNC_KEY, 'true');
+                return false;
+            }
+        }
+
+        async function pullFromAppsScript() {
+            const url = getAppsScriptUrl();
+            if (!url || !navigator.onLine) return false;
+            try {
+                const res = await fetch(url);
+                const json = await res.json();
+                if (json && json.ok && json.payload && json.payload.meta) {
+                    appData = json.payload;
+                    if (Array.isArray(appData.admins) && appData.admins.length > 0) {
+                        safeStorageSet(window.localStorage, ADMIN_LIST_KEY, JSON.stringify(appData.admins));
+                    }
+                    await saveToLocalCache(appData);
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+
+        function saveData(msg = null, silent = false) {
+            saveToLocalCache(appData);
+            safeStorageSet(window.localStorage, PENDING_SYNC_KEY, 'true');
+            syncPendingToAppsScript(false);
+            if (!silent) refreshAll();
+            if (msg) showToast(msg);
+        }
+
+        function saveExplicitly() {
+            saveData('Semua data berhasil disimpan!');
+        }
+
+        function updateMeta(field, value) {
+            if (!appData.meta) appData.meta = {};
+            appData.meta[field] = value;
+            clearTimeout(metaSaveTimer);
+            metaSaveTimer = setTimeout(() => {
+                saveData(null, true);
+                renderMeta();
+                renderPrintReport();
+            }, 300);
+        }
+
+        function renderMeta() {
+            const m = appData.meta || {};
+            ['kelurahan', 'kecamatan', 'kota', 'status', 'tanggal', 'waktu', 'lurah', 'kontak'].forEach(k => {
+                const el = document.getElementById(`meta-${k}`);
+                if (el && document.activeElement !== el) el.value = m[k] || '';
+            });
+            const sk = document.getElementById('sidebar-kelurahan');
+            if (sk) sk.textContent = 'Kelurahan ' + (m.kelurahan || '');
+            const st = document.getElementById('sidebar-status-text');
+            if (st) st.textContent = m.status || 'Normal';
+        }
+
+        function refreshAll() {
+            applyRoleUI();
+            renderMeta();
+            updateKPIs();
+            updateCharts();
+            renderWilayahTable();
+            renderPoskoTable();
+            renderLogistikTable();
+            renderKerusakanTable();
+            renderKebutuhanTable();
+            renderPrintReport();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+
         // ==================== KPI & CHARTS ====================
         function updateKPIs() {
             const w = appData.wilayah;
@@ -1812,6 +2208,19 @@ function doPost(e) {
                 }
             }
         }
+
+        // ==================== INITIALIZATION ====================
+        document.addEventListener('DOMContentLoaded', async () => {
+            await Promise.all([ensureDefaultAdminAuth(), ensureDefaultSuperadminAuth()]);
+            await loadData();
+            if (isAdminAuthenticated()) {
+                setAuthOverlayVisible(false);
+                refreshAll();
+            } else {
+                setAuthOverlayVisible(true);
+            }
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        });
     </script>
 </body>
 </html>
