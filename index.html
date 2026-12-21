@@ -2148,6 +2148,303 @@ function doPost(e) {
             showToast("File Excel berhasil diunduh");
         }
 
+        // ==================== KELOLA ADMIN (SUPERADMIN) ====================
+        async function openManageAdminsModal() {
+            if (!isSuperadmin()) {
+                showToast('Akses ditolak: Hanya Superadmin yang dapat mengelola akun admin.');
+                return;
+            }
+            const admins = await getAdminList();
+            const listHtml = admins.length ? admins.map((a, idx) => `
+                <div class="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 truncate">${a.username}</p>
+                        <p class="text-[11px] text-teal-700 font-medium">${a.rw || 'Belum terikat RW'}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="editAdminAccount(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200">Edit</button>
+                        <button type="button" onclick="deleteAdminAccount(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200">Hapus</button>
+                    </div>
+                </div>
+            `).join('') : '<p class="text-xs text-slate-500 text-center py-3">Belum ada akun admin terdaftar.</p>';
+
+            openModal('Kelola Akun Admin (Superadmin)', `
+                <div class="space-y-4">
+                    <div>
+                        <h4 class="text-xs font-bold text-slate-700 mb-2">Daftar Admin Aktif (${admins.length})</h4>
+                        <div class="space-y-2 max-h-48 overflow-y-auto pr-1">${listHtml}</div>
+                    </div>
+                    <div class="pt-3 border-t border-slate-200 space-y-2.5">
+                        <h4 class="text-xs font-bold text-slate-700">Tambah Admin Baru</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                            <div>
+                                <label class="font-semibold text-slate-600">Username</label>
+                                <input name="username" required placeholder="contoh: pamor02" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                            </div>
+                            <div>
+                                <label class="font-semibold text-slate-600">Terikat RW</label>
+                                <input name="rw" required placeholder="contoh: RW 02" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="font-semibold text-slate-600">Password Baru (min. 6 karakter)</label>
+                                <input type="password" name="password" required minlength="6" placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `, async (fd) => {
+                const username = (fd.get('username') || '').trim();
+                const rw = (fd.get('rw') || '').trim();
+                const password = fd.get('password') || '';
+                if (!username || !rw || password.length < 6) {
+                    showToast('Username, RW, dan password (min. 6 karakter) wajib diisi.');
+                    return false;
+                }
+                const list = await getAdminList();
+                if (list.some(a => (a.username || '').trim().toLowerCase() === username.toLowerCase())) {
+                    showToast('Username sudah digunakan. Gunakan username lain.');
+                    return false;
+                }
+                const passwordHash = await hashPasswordSHA256(password);
+                list.push({ username, rw, passwordHash, updatedAt: new Date().toISOString() });
+                saveAdminList(list);
+                showToast(`Akun admin "${username}" berhasil ditambahkan!`);
+            });
+        }
+
+        async function editAdminAccount(idx) {
+            if (!isSuperadmin()) return;
+            const list = await getAdminList();
+            const target = list[idx];
+            if (!target) return;
+            openModal(`Edit Admin: ${target.username}`, `
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="font-semibold text-slate-600">Username</label>
+                        <input name="username" value="${target.username}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Terikat RW</label>
+                        <input name="rw" value="${target.rw || 'RW 01'}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Password Baru (kosongkan jika tidak diubah)</label>
+                        <input type="password" name="password" minlength="6" placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, async (fd) => {
+                const username = (fd.get('username') || '').trim();
+                const rw = (fd.get('rw') || '').trim();
+                const password = fd.get('password') || '';
+                const updatedList = await getAdminList();
+                if (!updatedList[idx]) return false;
+                if (updatedList.some((a, i) => i !== idx && (a.username || '').trim().toLowerCase() === username.toLowerCase())) {
+                    showToast('Username sudah digunakan oleh admin lain.');
+                    return false;
+                }
+                updatedList[idx].username = username;
+                updatedList[idx].rw = rw;
+                if (password) {
+                    if (password.length < 6) {
+                        showToast('Password baru minimal 6 karakter.');
+                        return false;
+                    }
+                    updatedList[idx].passwordHash = await hashPasswordSHA256(password);
+                }
+                updatedList[idx].updatedAt = new Date().toISOString();
+                saveAdminList(updatedList);
+                showToast(`Akun admin "${username}" berhasil diperbarui!`);
+            });
+        }
+
+        async function deleteAdminAccount(idx) {
+            if (!isSuperadmin()) return;
+            const list = await getAdminList();
+            const target = list[idx];
+            if (!target) return;
+            if (list.length <= 1) {
+                showToast('Minimal harus ada 1 akun admin tersisa.');
+                return;
+            }
+            showConfirm('Hapus Akun Admin', `Yakin ingin menghapus akun admin "${target.username}"?`, async () => {
+                const latest = await getAdminList();
+                latest.splice(idx, 1);
+                saveAdminList(latest);
+                showToast(`Akun admin "${target.username}" berhasil dihapus.`);
+                openManageAdminsModal();
+            });
+        }
+
+        // ==================== UBAH PASSWORD ====================
+        function openChangePasswordModal() {
+            const roleLabel = isSuperadmin() ? 'Superadmin' : 'Admin';
+            const currentUsername = getCurrentUsername();
+            openModal(`Ubah Password (${roleLabel}: ${currentUsername})`, `
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="font-semibold text-slate-600">Password Lama</label>
+                        <input type="password" name="oldPassword" required placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Password Baru (min. 6 karakter)</label>
+                        <input type="password" name="newPassword" required minlength="6" placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Konfirmasi Password Baru</label>
+                        <input type="password" name="confirmPassword" required minlength="6" placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, async (fd) => {
+                const oldPw = fd.get('oldPassword') || '';
+                const newPw = fd.get('newPassword') || '';
+                const confirmPw = fd.get('confirmPassword') || '';
+                if (newPw !== confirmPw) {
+                    showToast('Konfirmasi password baru tidak cocok.');
+                    return false;
+                }
+                if (newPw.length < 6) {
+                    showToast('Password baru minimal 6 karakter.');
+                    return false;
+                }
+                const oldHash = await hashPasswordSHA256(oldPw);
+                const newHash = await hashPasswordSHA256(newPw);
+
+                if (isSuperadmin()) {
+                    const superAuth = await ensureDefaultSuperadminAuth();
+                    if (oldHash !== superAuth.passwordHash) {
+                        showToast('Password lama Superadmin salah.');
+                        return false;
+                    }
+                    superAuth.passwordHash = newHash;
+                    superAuth.updatedAt = new Date().toISOString();
+                    safeStorageSet(window.localStorage, SUPERADMIN_AUTH_KEY, JSON.stringify(superAuth));
+                    showToast('Password Superadmin berhasil diubah!');
+                } else {
+                    const list = await getAdminList();
+                    const idx = list.findIndex(a => (a.username || '').trim().toLowerCase() === currentUsername.trim().toLowerCase());
+                    if (idx === -1 || list[idx].passwordHash !== oldHash) {
+                        showToast('Password lama salah.');
+                        return false;
+                    }
+                    list[idx].passwordHash = newHash;
+                    list[idx].updatedAt = new Date().toISOString();
+                    saveAdminList(list);
+                    showToast('Password Admin berhasil diubah!');
+                }
+            });
+        }
+
+        // ==================== KONFIGURASI APPS SCRIPT ====================
+        function openAppsScriptModal() {
+            if (!isSuperadmin()) {
+                showToast('Akses ditolak: Hanya Superadmin yang dapat mengatur Apps Script.');
+                return;
+            }
+            const currentUrl = getAppsScriptUrl();
+            openModal('Konfigurasi Google Apps Script Web App', `
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="font-semibold text-slate-600">URL Web App Google Apps Script</label>
+                        <input id="apps-script-url-input" name="url" value="${currentUrl}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                        <p class="text-[11px] text-slate-500 mt-1">Disimpan secara lokal di browser. Kosongkan jika hanya ingin memakai cache lokal.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="testAppsScriptConnection()" class="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-semibold">Tes & Muat dari Sheets</button>
+                        <button type="button" onclick="copyAppsScriptCode()" class="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 font-semibold">Salin Code.gs</button>
+                    </div>
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-[11px] text-slate-600">
+                        <p class="font-bold text-slate-800">Langkah Deploy Singkat:</p>
+                        <p>1. Buka Google Sheets lalu masuk ke <strong>Extensions → Apps Script</strong>.</p>
+                        <p>2. Tempel kode <code>Code.gs</code> di bawah, lalu simpan.</p>
+                        <p>3. Klik <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).</p>
+                        <p>4. Salin URL <code>/exec</code> ke kolom di atas lalu klik Simpan.</p>
+                    </div>
+                    <pre class="bg-navy-950 text-teal-300 p-3 rounded-xl text-[10px] overflow-x-auto max-h-48"><code>${APPS_SCRIPT_CODE.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>
+                </div>
+            `, (fd) => {
+                const newUrl = (fd.get('url') || '').trim();
+                safeStorageSet(window.localStorage, APPS_SCRIPT_URL_KEY, newUrl);
+                showToast('URL Google Apps Script disimpan.');
+            });
+        }
+
+        function copyAppsScriptCode() {
+            const ta = document.createElement('textarea');
+            ta.value = APPS_SCRIPT_CODE;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Kode Code.gs disalin ke clipboard!');
+        }
+
+        async function testAppsScriptConnection() {
+            const input = document.getElementById('apps-script-url-input');
+            const url = (input ? input.value : getAppsScriptUrl()).trim();
+            if (!url) {
+                showToast('Masukkan URL Web App terlebih dahulu.');
+                return;
+            }
+            safeStorageSet(window.localStorage, APPS_SCRIPT_URL_KEY, url);
+            showToast('Menguji koneksi ke Google Sheets...');
+            const ok = await pullFromAppsScript();
+            if (ok) {
+                refreshAll();
+                showToast('Berhasil memuat data dari Google Sheets!');
+            } else {
+                showToast('Gagal memuat data atau database Sheets masih kosong.');
+            }
+        }
+
+        // ==================== BACKUP, RESTORE & RESET ====================
+        function exportJSON() {
+            const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `backup_siagabanjir_${(appData.meta?.kelurahan || 'kelurahan').replace(/\s+/g, '_')}.json`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+            showToast('Backup JSON berhasil diunduh.');
+        }
+
+        function triggerImportJSON() {
+            document.getElementById('import-json-input')?.click();
+        }
+
+        function importJSON(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (parsed && parsed.meta && Array.isArray(parsed.wilayah)) {
+                        appData = parsed;
+                        saveData('Data backup berhasil dipulihkan!');
+                    } else {
+                        showToast('Format file backup JSON tidak valid.');
+                    }
+                } catch (err) {
+                    showToast('Gagal membaca file JSON.');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function resetToDefault() {
+            if (!isSuperadmin()) {
+                showToast('Akses ditolak: Hanya Superadmin yang dapat mereset data.');
+                return;
+            }
+            showConfirm('Reset Data Contoh', 'Semua perubahan lokal akan dikembalikan ke data contoh awal. Lanjutkan?', () => {
+                const preservedAdmins = Array.isArray(appData.admins) ? appData.admins : undefined;
+                appData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+                if (preservedAdmins) appData.admins = preservedAdmins;
+                saveData('Data berhasil direset ke contoh awal.');
+            });
+        }
+
         async function handleAdminLogin(event) {
             event.preventDefault();
             const usernameInput = (document.getElementById('login-username').value || '').trim().toLowerCase();
@@ -2207,6 +2504,331 @@ function doPost(e) {
                     await pullFromAppsScript();
                 }
             }
+        }
+
+        // ==================== KELOLA ADMIN (SUPERADMIN) ====================
+        async function openManageAdminsModal() {
+            if (!isSuperadmin()) {
+                showToast('Peringatan: Hanya Superadmin yang dapat mengelola akun admin.');
+                return;
+            }
+            const adminList = await getAdminList();
+            const rwOptions = (appData.wilayah || []).map(w => w.rw);
+            if (!rwOptions.length) rwOptions.push('RW 01', 'RW 02', 'RW 03', 'RW 04', 'RW 05');
+
+            const listHtml = adminList.length === 0
+                ? `<p class="text-xs text-slate-500 italic py-2">Belum ada akun admin terdaftar.</p>`
+                : adminList.map((a, idx) => `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-slate-900 truncate">${a.username}</p>
+                            <p class="text-[11px] text-teal-700 font-medium">${a.rw || 'RW 01'}</p>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" onclick="openEditAdminModal(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200">Edit</button>
+                            <button type="button" onclick="deleteAdminAccount(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200">Hapus</button>
+                        </div>
+                    </div>
+                `).join('');
+
+            openModal('Kelola Akun Admin (Superadmin)', `
+                <div class="space-y-4">
+                    <div>
+                        <p class="text-xs font-bold text-slate-700 mb-2">Daftar Admin Aktif (${adminList.length})</p>
+                        <div class="space-y-2 max-h-48 overflow-y-auto pr-1">${listHtml}</div>
+                    </div>
+                    <div class="pt-3 border-t border-slate-200 space-y-3">
+                        <p class="text-xs font-bold text-teal-700">Tambah Admin Baru</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                                <label class="font-semibold text-slate-600">Username Baru</label>
+                                <input name="new_username" required placeholder="cth: pamor02" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                            </div>
+                            <div>
+                                <label class="font-semibold text-slate-600">RW Terikat</label>
+                                <select name="new_rw" class="w-full mt-1 px-3 py-2 border rounded-lg bg-white">
+                                    ${rwOptions.map(rw => `<option value="${rw}">${rw}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="font-semibold text-slate-600">Password Baru (min. 6 karakter)</label>
+                                <input type="password" name="new_password" required minlength="6" placeholder="••••••••" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `, async (fd) => {
+                const username = (fd.get('new_username') || '').trim();
+                const rw = (fd.get('new_rw') || 'RW 01').trim();
+                const password = fd.get('new_password') || '';
+                if (!username) {
+                    showToast('Username wajib diisi.');
+                    return false;
+                }
+                if (password.length < 6) {
+                    showToast('Password minimal 6 karakter.');
+                    return false;
+                }
+                const list = await getAdminList();
+                const superAuth = await ensureDefaultSuperadminAuth();
+                const lower = username.toLowerCase();
+                if (lower === superAuth.username.toLowerCase() || list.some(a => (a.username || '').trim().toLowerCase() === lower)) {
+                    showToast('Username sudah terdaftar, gunakan username lain.');
+                    return false;
+                }
+                const passwordHash = await hashPasswordSHA256(password);
+                list.push({
+                    username,
+                    rw,
+                    passwordHash,
+                    updatedAt: new Date().toISOString()
+                });
+                saveAdminList(list);
+                showToast(`Admin "${username}" (${rw}) berhasil ditambahkan.`);
+                setTimeout(() => openManageAdminsModal(), 100);
+                return false;
+            });
+        }
+
+        async function openEditAdminModal(index) {
+            if (!isSuperadmin()) return;
+            const list = await getAdminList();
+            const target = list[index];
+            if (!target) return;
+            const rwOptions = (appData.wilayah || []).map(w => w.rw);
+            if (!rwOptions.includes(target.rw)) rwOptions.unshift(target.rw || 'RW 01');
+
+            openModal(`Edit Admin: ${target.username}`, `
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="font-semibold text-slate-600">Username</label>
+                        <input name="username" value="${target.username}" required class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">RW Terikat</label>
+                        <select name="rw" class="w-full mt-1 px-3 py-2 border rounded-lg bg-white">
+                            ${rwOptions.map(rw => `<option value="${rw}" ${target.rw === rw ? 'selected' : ''}>${rw}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Password Baru (kosongkan jika tidak diubah)</label>
+                        <input type="password" name="password" minlength="6" placeholder="Min. 6 karakter jika ingin ganti" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, async (fd) => {
+                const newUsername = (fd.get('username') || '').trim();
+                const newRw = (fd.get('rw') || 'RW 01').trim();
+                const newPassword = fd.get('password') || '';
+                if (!newUsername) {
+                    showToast('Username tidak boleh kosong.');
+                    return false;
+                }
+                const updatedList = await getAdminList();
+                const lower = newUsername.toLowerCase();
+                if (updatedList.some((a, i) => i !== index && (a.username || '').trim().toLowerCase() === lower)) {
+                    showToast('Username sudah dipakai admin lain.');
+                    return false;
+                }
+                updatedList[index].username = newUsername;
+                updatedList[index].rw = newRw;
+                if (newPassword) {
+                    if (newPassword.length < 6) {
+                        showToast('Password minimal 6 karakter.');
+                        return false;
+                    }
+                    updatedList[index].passwordHash = await hashPasswordSHA256(newPassword);
+                }
+                updatedList[index].updatedAt = new Date().toISOString();
+                saveAdminList(updatedList);
+                showToast(`Data admin "${newUsername}" berhasil diperbarui.`);
+                setTimeout(() => openManageAdminsModal(), 100);
+                return false;
+            });
+        }
+
+        function deleteAdminAccount(index) {
+            if (!isSuperadmin()) return;
+            showConfirm('Hapus Akun Admin', 'Yakin ingin menghapus akun admin ini?', async () => {
+                const list = await getAdminList();
+                const removed = list[index];
+                if (!removed) return;
+                list.splice(index, 1);
+                saveAdminList(list);
+                showToast(`Akun admin "${removed.username}" telah dihapus.`);
+                openManageAdminsModal();
+            });
+        }
+
+        // ==================== UBAH PASSWORD ====================
+        function openChangePasswordModal() {
+            const role = getCurrentRole();
+            const username = getCurrentUsername();
+            openModal(`Ubah Password (${role === 'superadmin' ? 'Superadmin' : 'Admin'}: ${username})`, `
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="font-semibold text-slate-600">Password Lama</label>
+                        <input type="password" name="old_password" required placeholder="Masukkan password saat ini" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Password Baru (min. 6 karakter)</label>
+                        <input type="password" name="new_password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                    <div>
+                        <label class="font-semibold text-slate-600">Konfirmasi Password Baru</label>
+                        <input type="password" name="confirm_password" required minlength="6" placeholder="Ulangi password baru" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                    </div>
+                </div>
+            `, async (fd) => {
+                const oldPw = fd.get('old_password') || '';
+                const newPw = fd.get('new_password') || '';
+                const confirmPw = fd.get('confirm_password') || '';
+
+                if (newPw.length < 6) {
+                    showToast('Password baru minimal 6 karakter.');
+                    return false;
+                }
+                if (newPw !== confirmPw) {
+                    showToast('Konfirmasi password baru tidak cocok.');
+                    return false;
+                }
+
+                const oldHash = await hashPasswordSHA256(oldPw);
+                const newHash = await hashPasswordSHA256(newPw);
+
+                if (isSuperadmin()) {
+                    const superAuth = await ensureDefaultSuperadminAuth();
+                    if (oldHash !== superAuth.passwordHash) {
+                        showToast('Password lama Superadmin tidak sesuai.');
+                        return false;
+                    }
+                    superAuth.passwordHash = newHash;
+                    superAuth.updatedAt = new Date().toISOString();
+                    safeStorageSet(window.localStorage, SUPERADMIN_AUTH_KEY, JSON.stringify(superAuth));
+                    showToast('Password Superadmin berhasil diubah.');
+                    return true;
+                } else {
+                    const list = await getAdminList();
+                    const idx = list.findIndex(a => (a.username || '').trim().toLowerCase() === username.trim().toLowerCase());
+                    if (idx === -1) {
+                        showToast('Akun admin tidak ditemukan.');
+                        return false;
+                    }
+                    if (oldHash !== list[idx].passwordHash) {
+                        showToast('Password lama tidak sesuai.');
+                        return false;
+                    }
+                    list[idx].passwordHash = newHash;
+                    list[idx].updatedAt = new Date().toISOString();
+                    saveAdminList(list);
+                    showToast('Password Admin berhasil diubah.');
+                    return true;
+                }
+            });
+        }
+
+        // ==================== APPS SCRIPT & BACKUP/RESTORE/RESET ====================
+        function openAppsScriptModal() {
+            if (!isSuperadmin()) {
+                showToast('Peringatan: Hanya Superadmin yang dapat mengubah konfigurasi Apps Script.');
+                return;
+            }
+            const currentUrl = getAppsScriptUrl();
+            openModal('Konfigurasi Google Apps Script Web App', `
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="font-semibold text-slate-600">URL Web App Google Apps Script</label>
+                        <input name="url" id="apps-script-url-input" value="${currentUrl}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full mt-1 px-3 py-2 border rounded-lg">
+                        <p class="text-[11px] text-slate-500 mt-1">Disimpan secara lokal di browser. Kosongkan jika hanya ingin memakai cache lokal.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="testAppsScriptLoad()" class="px-3 py-1.5 rounded-lg bg-navy-900 text-white font-semibold hover:bg-navy-800">Tes & Muat dari Sheets</button>
+                        <button type="button" onclick="copyAppsScriptCode()" class="px-3 py-1.5 rounded-lg border border-teal-500 text-teal-700 font-semibold hover:bg-teal-50">Salin Code.gs</button>
+                    </div>
+                    <pre class="bg-navy-950 text-slate-100 p-3 rounded-xl text-[10px] overflow-x-auto max-h-48">${APPS_SCRIPT_CODE.replace(/</g, '&lt;')}</pre>
+                </div>
+            `, (fd) => {
+                const url = (fd.get('url') || '').trim();
+                safeStorageSet(window.localStorage, APPS_SCRIPT_URL_KEY, url);
+                showToast('Konfigurasi Apps Script disimpan.');
+                if (url) syncPendingToAppsScript(true);
+            });
+        }
+
+        function copyAppsScriptCode() {
+            const ta = document.createElement('textarea');
+            ta.value = APPS_SCRIPT_CODE;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Kode Code.gs berhasil disalin ke clipboard.');
+        }
+
+        async function testAppsScriptLoad() {
+            const input = document.getElementById('apps-script-url-input');
+            const url = (input ? input.value : getAppsScriptUrl()).trim();
+            if (!url) {
+                showToast('Masukkan URL Web App terlebih dahulu.');
+                return;
+            }
+            safeStorageSet(window.localStorage, APPS_SCRIPT_URL_KEY, url);
+            const ok = await pullFromAppsScript();
+            if (ok) {
+                refreshAll();
+                showToast('Berhasil memuat data dari Google Sheets.');
+            } else {
+                showToast('Gagal memuat dari Google Sheets. Pastikan URL & akses Anyone sudah aktif.');
+            }
+        }
+
+        function exportJSON() {
+            const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Backup_SiagaBanjir_${(appData.meta?.kelurahan || 'Kelurahan').replace(/\s+/g, '_')}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Backup JSON berhasil diunduh.');
+        }
+
+        function triggerImportJSON() {
+            const input = document.getElementById('import-json-input');
+            if (input) input.click();
+        }
+
+        function importJSON(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (!parsed || !parsed.meta) throw new Error('Format tidak valid');
+                    appData = parsed;
+                    if (Array.isArray(appData.admins) && appData.admins.length > 0) {
+                        safeStorageSet(window.localStorage, ADMIN_LIST_KEY, JSON.stringify(appData.admins));
+                    }
+                    saveData('Data berhasil dipulihkan dari backup JSON.');
+                } catch (err) {
+                    showToast('File backup JSON tidak valid.');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function resetToDefault() {
+            if (!isSuperadmin()) {
+                showToast('Hanya Superadmin yang dapat mereset data contoh.');
+                return;
+            }
+            showConfirm('Reset Data Contoh', 'Semua data laporan akan dikembalikan ke contoh awal. Lanjutkan?', () => {
+                const keepAdmins = appData.admins;
+                appData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+                if (Array.isArray(keepAdmins) && keepAdmins.length > 0) appData.admins = keepAdmins;
+                saveData('Data berhasil direset ke contoh awal.');
+            });
         }
 
         // ==================== INITIALIZATION ====================
