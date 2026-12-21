@@ -445,7 +445,7 @@
                     </button>
                     <button onclick="handleAdminLogout()" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all text-red-300 hover:bg-red-950/60 hover:text-red-200">
                         <i data-lucide="log-out" class="w-4 h-4"></i>
-                        <span>Keluar</span>
+                        <span>Keluar (Logout)</span>
                     </button>
                 </div>
             </nav>
@@ -1142,15 +1142,20 @@ function doPost(e) {
         let idbDb = null;
 
         // ==================== SAFE STORAGE HELPERS ====================
+        const memoryStorageFallback = {};
+
         function safeStorageGet(storage, key) {
             try {
-                return storage ? storage.getItem(key) : null;
+                const val = storage ? storage.getItem(key) : null;
+                if (val !== null) return val;
             } catch (e) {
-                return null;
+                // fallback ke memori
             }
+            return Object.prototype.hasOwnProperty.call(memoryStorageFallback, key) ? memoryStorageFallback[key] : null;
         }
 
         function safeStorageSet(storage, key, value) {
+            memoryStorageFallback[key] = value;
             try {
                 if (storage) storage.setItem(key, value);
                 return true;
@@ -1160,6 +1165,7 @@ function doPost(e) {
         }
 
         function safeStorageRemove(storage, key) {
+            delete memoryStorageFallback[key];
             try {
                 if (storage) storage.removeItem(key);
                 return true;
@@ -1365,7 +1371,7 @@ function doPost(e) {
         async function handleAdminLogin(event) {
             event.preventDefault();
             const usernameInput = (document.getElementById('login-username').value || '').trim().toLowerCase();
-            const passwordInput = document.getElementById('login-password').value || '';
+            const passwordInput = (document.getElementById('login-password').value || '');
             const remember = document.getElementById('login-remember').checked;
             const errEl = document.getElementById('login-error');
 
@@ -1374,9 +1380,9 @@ function doPost(e) {
                 ensureDefaultSuperadminAuth()
             ]);
             const inputHash = await hashPasswordSHA256(passwordInput);
-            const matchedAdmin = adminList.find(a => a.username.toLowerCase() === usernameInput && a.passwordHash === inputHash);
+            const matchedAdmin = adminList.find(a => (a.username || '').trim().toLowerCase() === usernameInput && a.passwordHash === inputHash);
 
-            if (usernameInput === superadminAuth.username.toLowerCase() && inputHash === superadminAuth.passwordHash) {
+            if (usernameInput === (superadminAuth.username || '').trim().toLowerCase() && inputHash === superadminAuth.passwordHash) {
                 persistAdminSession(superadminAuth.username, remember, 'superadmin');
                 setAuthOverlayVisible(false);
                 showToast(`Selamat datang, ${superadminAuth.username} (Superadmin)`);
